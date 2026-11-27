@@ -43,11 +43,16 @@ function substitute(template, id) {
   return template.replace(/:id\b/g, String(id));
 }
 
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+
 function requestMethod(urlText, method, token, timeoutMs) {
   return new Promise((resolve, reject) => {
     let url;
     try { url = new URL(urlText); }
     catch (e) { return reject(new Error(`bad URL: ${urlText}`)); }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return reject(new Error(`unsupported URL protocol: ${url.protocol}`));
+    }
     const transport = url.protocol === 'https:' ? https : http;
     const headers = { accept: 'application/json' };
     if (token) headers.authorization = `Bearer ${token}`;
@@ -55,7 +60,15 @@ function requestMethod(urlText, method, token, timeoutMs) {
       { method, hostname: url.hostname, port: url.port || (url.protocol === 'https:' ? 443 : 80), path: `${url.pathname}${url.search}`, headers, timeout: timeoutMs },
       (res) => {
         const chunks = [];
-        res.on('data', (c) => chunks.push(c));
+        let received = 0;
+        res.on('data', (c) => {
+          received += c.length;
+          if (received > MAX_RESPONSE_BYTES) {
+            req.destroy(new Error('response body exceeds 1 MiB limit'));
+            return;
+          }
+          chunks.push(c);
+        });
         res.on('end', () => {
           const raw = Buffer.concat(chunks).toString('utf-8');
           let body = null;
@@ -77,6 +90,15 @@ function requestMethod(urlText, method, token, timeoutMs) {
  * @returns {Promise<BolaResult>}
  */
 async function bolaDetect(cfg) {
+  if (!cfg || typeof cfg.urlTemplate !== 'string' || !cfg.urlTemplate.includes(':id')) {
+    throw new Error('bolaDetect requires a urlTemplate containing :id');
+  }
+  if (!cfg.sessions || Object.keys(cfg.sessions).length === 0) {
+    throw new Error('bolaDetect requires at least one session');
+  }
+  if (!Array.isArray(cfg.idRange) || cfg.idRange.length === 0) {
+    throw new Error('bolaDetect requires a non-empty idRange');
+  }
   const timeoutMs = cfg.timeoutMs || 5000;
   const samples = [];
   let detected = false;
@@ -101,4 +123,4 @@ async function bolaDetect(cfg) {
   return { detected, samples };
 }
 
-module.exports = { bolaDetect, requestMethod, substitute };
+module.exports = { bolaDetect, requestMethod, substitute, MAX_RESPONSE_BYTES };

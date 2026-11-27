@@ -97,3 +97,9 @@ test('BOLA: cross-tenant profile reads are blocked on the secure server', async 
     }
   }
 });
+
+test('bolaDetect rejects invalid config', async () => {
+  await assert.rejects(() => bolaDetect({ urlTemplate: 'http://127.0.0.1/x', sessions: { a: 't' }, idRange: [1] }), /:id/);
+  await assert.rejects(() => bolaDetect({ urlTemplate: 'http://127.0.0.1/:id', sessions: {}, idRange: [1] }), /session/);
+  await assert.rejects(() => bolaDetect({ urlTemplate: 'http://127.0.0.1/:id', sessions: { a: 't' }, idRange: [] }), /idRange/);
+});
